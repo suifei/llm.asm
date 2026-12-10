@@ -1,5 +1,9 @@
+# build artifacts
+.DS_Store
 .env
 *.o
+.isa-stamp
+.isa-*.stamp
 *.bin
 *.asmbin
 *.gguf
@@ -9,6 +13,7 @@
 *.r1m
 *.sqlite*
 build/
+00-engine/bin/
 runs/
 models/
 data/
@@ -16,3 +21,34 @@ checkpoints/
 .venv/
 __pycache__/
 *.log
+
+# arm64 build artifacts
+asm-llm-a64
+test_math-a64
+kernel.elf
+test_serial.elf
+test_boot_helpers.elf
+test_smp.elf
+test_npt.elf
+test_fb.elf
+test_x86_decode.elf
+test_linux_boot.elf
+test_llm_engine.elf
+e2e_t*_out.txt
+e2e_t*_err.txt
+
+# personal Pi deployment (hard-coded IP / home paths)
+01-qwen3-inference/arm64/sync_pi.sh
+01-qwen3-inference/arm64/LLM-ARM64.desktop
+.claude/
+dsh-hooks/01-qwen3-inference/riscv64/asm-llm-rv
+dsh-hooks/
+01-qwen3-inference/riscv64/asm-llm-rv
+
+# phase 3 (minigpt-train) build artifacts
+asm-gpt-a64
+test_kernels-a64
+test_model-a64
+test_sgemm-a64
+# riscv64 test binaries (source lives in shared/riscv64/)
+shared/riscv64/test_*
