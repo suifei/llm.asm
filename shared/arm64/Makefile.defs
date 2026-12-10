@@ -1,0 +1,69 @@
+# shared/arm64/Makefile.defs — unified toolchain + ISA variants for both arm64 ports.
+# Included by 01-qwen3-inference/arm64/Makefile and 02-baremetal-os/arm64/Makefile.
+# ISA variants:
+#   v80  armv8-a                 - baseline, Cortex-A72 / Raspberry Pi 4 (default)
+#   v82  armv8.2-a+dotprod       - Cortex-A76+ / Graviton3 / Apple M1
+#   v86  armv8.6-a+dotprod+i8mm  - Cortex-A715 / Apple M4-class
+#   v88  armv8.8-a+sve+dotprod+i8mm - SVE target.  matmul.S DOES carry an SVE path
+#         (`.if ISA_SVE`, wave-10: VL-agnostic chunk loop, verified against a scalar
+#         reference at qemu VL=256/128/512), so this is no longer "same kernels as
+#         v82".  In 06-zero-app-os it faults at milestone 21 of 40, in the
+#         transformer_forward -> matmul path, while v80/v82/v86 all complete on their
+#         matching qemu CPUs -- and v82 on neoverse-v1 completes, which rules the CPU
+#         out and leaves the SVE path itself.  Not yet localised: the panic handler
+#         reports ESR=0/EC=0, which is not an ordinary abort encoding, and CPACR_EL1
+#         reads back 0 on the variants that work as well as the one that does not, so
+#         qemu does not appear to model its read-back and the enable cannot be checked
+#         that way.  Verified-good as of round 105: v80, v82, v86.
+
+ISA ?= v80
+# ISA_I8MM / ISA_SVE are ALWAYS defined (0/1) so kernels can .if-test them
+# under every variant (gas: .if on an undefined symbol = non-constant expr).
+ifeq ($(ISA),v80)
+MARCH   := armv8-a
+DEFINES := --defsym ISA_DOTPROD=0 --defsym ISA_I8MM=0 --defsym ISA_SVE=0
+QEMU_CPU := cortex-a72
+else ifeq ($(ISA),v82)
+MARCH   := armv8.2-a+dotprod
+DEFINES := --defsym ISA_DOTPROD=1 --defsym ISA_I8MM=0 --defsym ISA_SVE=0
+QEMU_CPU := cortex-a76
+else ifeq ($(ISA),v86)
+MARCH   := armv8.6-a+dotprod+i8mm
+DEFINES := --defsym ISA_DOTPROD=1 --defsym ISA_I8MM=1 --defsym ISA_SVE=0
+QEMU_CPU := cortex-a710
+else ifeq ($(ISA),v88)
+MARCH   := armv8.8-a+sve+dotprod+i8mm
+DEFINES := --defsym ISA_DOTPROD=1 --defsym ISA_I8MM=1 --defsym ISA_SVE=1
+# `sve=on` is not optional.  neoverse-v1 reports FEAT_SVE in ID_AA64PFR0_EL1 (the
+# SVE field reads 0x1) yet leaves the feature DISABLED, so without this flag the
+# first SVE instruction traps at EL1 no matter what CPACR_EL1.ZEN says -- which is
+# exactly the symptom that cost two rounds: v88 panicked at milestone 21 of 40 in
+# the transformer_forward -> matmul path, and since the fault was in the SVE block
+# that only assembles under ISA_SVE=1, every static check passed.  `-cpu max` and
+# `-cpu neoverse-v1,sve=on` both complete all 40 milestones.
+QEMU_CPU := neoverse-v1,sve=on
+else
+$(error unknown ISA=$(ISA); expected v80, v82, v86 or v88)
+endif
+
+AS      := aarch64-linux-gnu-as
+LD      := aarch64-linux-gnu-ld
+ARM64_SHARED := $(dir $(lastword $(MAKEFILE_LIST)))
+ASFLAGS := -march=$(MARCH) $(DEFINES) -I$(ARM64_SHARED)
+
+# ISA-switch safety: object files do not record which ISA built them, so
+# building one ISA over stale objects of another silently mixes ISAs —
+# e.g. SDOT inside a "baseline" v80 binary SIGILLs on Cortex-A72.  Refuse
+# non-clean builds until an explicit `make clean` when the ISA changed;
+# `clean` itself is always allowed.  (.isa-stamp is gitignored.)
+ISA_PREV := $(shell cat .isa-stamp 2>/dev/null)
+ifneq ($(filter clean,$(MAKECMDGOALS)),)
+$(shell rm -f .isa-stamp)        # clean leaves no stale objects: drop the stamp
+else
+ifneq ($(ISA_PREV),)
+ifneq ($(ISA_PREV),$(ISA))
+$(error ISA switch $(ISA_PREV) -> $(ISA): stale objects would mix ISAs — run `make clean` first)
+endif
+endif
+$(shell echo $(ISA) > .isa-stamp)
+endif

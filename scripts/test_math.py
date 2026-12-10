@@ -61,6 +61,11 @@ def main():
         + in_mm_w16
     )
 
+    is_arm = "a64" in bin_path
+    if is_arm:
+        # arm-only section 8: random 2048-float q/k head-major vec for rope@pos1
+        in_ropex = rng.normal(0.0, 2.0, size=2048).astype(np.float32)
+        payload += in_ropex.tobytes()
     proc = subprocess.run([bin_path], input=payload, capture_output=True, check=True)
     raw = proc.stdout
 
@@ -80,6 +85,14 @@ def main():
     out_silu = take("<f4", 64)
     out_mm = take("<f4", 8)
     out_mm16 = take("<f4", 8)
+    if is_arm:
+        out_cs1 = take("<f4", 128)
+        out_sn1 = take("<f4", 128)
+        out_ropex = take("<f4", 2048)
+        # section 9: i8mm UMMLA parity (all ISA arm builds emit it): the
+        # prep-layout matmul must equal the section-6 v1 result bit-exact
+        # (v86 = UMMLA path; v80/v82 ignore the prep flag, same path)
+        out_i8mm = take("<f4", 8)
     assert off == len(raw), f"Extra output bytes: {len(raw) - off}"
 
     # References
@@ -122,6 +135,26 @@ def main():
     err_mm16_q8 = float(np.max(np.abs(out_mm16 - ref_mm16_q8)))
 
     fast_mode = err_mm_q8 < err_mm_f32
+    if is_arm:
+        # section 8: compute_rope_cs at pos=1 + rope_apply over 16x128
+        # (a) table replication must be BIT-exact — the contract rope_apply reads
+        assert np.array_equal(out_cs1[64:], out_cs1[:64]), "cos table back half != front half"
+        assert np.array_equal(out_sn1[64:], out_sn1[:64]), "sin table back half != front half"
+        # (b) table values vs libm
+        inv = 1.0 / (1000000.0 ** (np.arange(0, 128, 2, dtype=np.float64) / 128.0))
+        err_cs1 = float(np.max(np.abs(out_cs1[:64].astype(np.float64) - np.cos(inv))))
+        err_sn1 = float(np.max(np.abs(out_sn1[:64].astype(np.float64) - np.sin(inv))))
+        # (c) rope_apply: analytic reference (f64; catches stride/order O(1) errors)
+        xv = in_ropex.reshape(16, 128).astype(np.float64)
+        c64 = out_cs1[:64].astype(np.float64); s64 = out_sn1[:64].astype(np.float64)
+        ref_lo = xv[:, :64] * c64 - xv[:, 64:] * s64
+        ref_hi = xv[:, 64:] * c64 + xv[:, :64] * s64
+        ref_r  = np.concatenate([ref_lo, ref_hi], axis=1)
+        err_ropex = float(np.max(np.abs(out_ropex.reshape(16, 128).astype(np.float64) - ref_r)))
+        print(f"rope@1 cos/sin   max_abs_err = {err_cs1:.3e} / {err_sn1:.3e}  (target < 1e-6, replication bit-exact)")
+        print(f"rope@1 apply     max_abs_err = {err_ropex:.3e}  (target < 1e-3)")
+        assert err_cs1 < 1e-6 and err_sn1 < 1e-6, "compute_rope_cs@1 table error"
+        assert err_ropex < 1e-3, "rope_apply head/stride error"
     mode_str = "FAST_Q8=1 (Q8_0xQ8_0)" if fast_mode else "FAST_Q8=0 (Q8_0xFP32)"
     err_mm = err_mm_q8 if fast_mode else err_mm_f32
     err_mm16 = err_mm16_q8 if fast_mode else err_mm16_f32
@@ -144,6 +177,9 @@ def main():
     assert rel_silu < 1e-6, f"silu error too high: {rel_silu}"
     assert err_mm < 1e-5, f"matmul v1 error too high: {err_mm}"
     assert err_mm16 < 1e-5, f"matmul v2 error too high: {err_mm16}"
+    if is_arm:
+        assert np.array_equal(out_i8mm, out_mm), "i8mm SMMLA matmul != v1 matmul (bit-exact parity)"
+        print("i8mm SMMLA parity   bit-exact vs matmul v1  (all ISA builds)")
     print("\nALL PURE-ASM MATH & SIMD KERNEL UNIT TESTS PASSED!")
 
 
