@@ -1,4 +1,4 @@
-"""Compare greedy token IDs to the native x86-64 build after make export-check."""
+"""Check Qwen3 token IDs against live or recorded x86-64 results."""
 from pathlib import Path
 import re
 import shutil
@@ -9,6 +9,15 @@ import tempfile
 
 FIXTURES = Path("build/export-test")
 X86 = ["build/asm-llm", "-t", "1"]
+
+# Single-threaded x86-64 results for the default tiny BF16 fixture.
+# Check these against a live x86-64 run in CI and reuse them on the Pi.
+REFERENCE = {
+    "1,2": [83171, 83171, 115621, 115621, 115621, 70712, 112405, 112405],
+    "0": [132502, 78881, 78881, 77219, 65799, 67888, 77219, 52031],
+    "23,42,151935,7,9": [19850, 39906, 147983, 136155, 80821, 9203, 75346, 43952],
+    ",".join(map(str, range(40))): [44364, 113223, 104104, 12523, 80071, 114607, 32937, 24807],
+}
 
 
 def run(command, model, prompt, count):
@@ -52,13 +61,34 @@ def edit(path, offset, value, fmt="I"):
         output.write(struct.pack("<" + fmt, value))
 
 
+def smoke(arm, tmp):
+    """Generate one small model without requiring an x86-64 executable."""
+    hf = tmp / "hf"
+    model = tmp / "tiny.asmbin"
+    subprocess.run([sys.executable, "scripts/make_synth_hf.py", "--out", hf,
+                    "--shape", "tiny"], check=True)
+    subprocess.run([sys.executable, "scripts/export_weights.py", "--model-dir", hf,
+                    "--scale-dtype", "fp16", "--out", model], check=True)
+    for prompt, expected in REFERENCE.items():
+        got = tokens(arm, model, prompt, len(expected))
+        if got != expected:
+            raise AssertionError((prompt, expected, got))
+        print("PASS", prompt, got)
+    print("PASS 4 prompts / 32 token IDs")
+
+
 def check(arm, tmp):
-    for name in ("new-fp16", "new-fp32", "s4a", "untied"):
+    base = FIXTURES / "new-fp16.asmbin"
+    for prompt, expected in REFERENCE.items():
+        actual = compare(arm, base, prompt, len(expected))
+        if actual != expected:
+            raise AssertionError(("x86-64 reference changed", prompt, expected, actual))
+
+    for name in ("new-fp32", "s4a", "untied"):
         model = FIXTURES / (name + ".asmbin")
         for prompt in ("1,2", "0", "23,42,151935,7,9"):
             compare(arm, model, prompt)
 
-    base = FIXTURES / "new-fp16.asmbin"
     variant = tmp / "v2-no-flag.asmbin"
     shutil.copyfile(base, variant)
     edit(variant, 60, 3)  # v2 still implies FP16
@@ -122,7 +152,12 @@ def check(arm, tmp):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: test_parity.py [runner ...] arm64-binary")
+    args = sys.argv[1:]
+    test = check
+    if args[:1] == ["--smoke"]:
+        test = smoke
+        args = args[1:]
+    if not args:
+        sys.exit("usage: test_parity.py [--smoke] [runner ...] arm64-binary")
     with tempfile.TemporaryDirectory() as directory:
-        check(sys.argv[1:], Path(directory))
+        test(args, Path(directory))

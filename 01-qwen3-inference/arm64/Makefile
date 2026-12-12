@@ -5,7 +5,7 @@ RUNNER ?= qemu-aarch64 -cpu cortex-a72
 endif
 SHARED := ../../shared/arm64
 OBJECTS := main transformer attention syscalls math matmul
-.PHONY: all test
+.PHONY: all test smoke
 all: build/asm-llm
 
 build:
@@ -20,3 +20,6 @@ build/asm-llm: $(OBJECTS:%=build/%.o)
 
 test: build/asm-llm
 	cd ../.. && python3 01-qwen3-inference/arm64/test_parity.py $(RUNNER) 01-qwen3-inference/arm64/$<
+
+smoke: build/asm-llm
+	cd ../.. && python3 01-qwen3-inference/arm64/test_parity.py --smoke $(RUNNER) 01-qwen3-inference/arm64/$<

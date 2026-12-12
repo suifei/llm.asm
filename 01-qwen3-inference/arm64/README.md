@@ -8,7 +8,20 @@ sampling, v3/v4 formats and optional ISA extensions are outside this target.
 
 ## Run on 64-bit Raspberry Pi OS
 
-Use GNU make and binutils. From the repository root, run
+Use GNU make and binutils. For a self-contained check, install Python 3
+and NumPy, then run these commands from the repository root.
+
+```sh
+make -C shared/arm64 test
+make -C 01-qwen3-inference/arm64 smoke
+```
+
+The smoke test builds a tiny synthetic model in a temporary directory.
+It checks 32 generated token IDs against recorded x86-64 results,
+including a 40-token prompt that exercises RMSNorm reduction order.
+The x86-64 CI test below also verifies those reference IDs.
+
+To run your own model, use
 
 ```sh
 make -C 01-qwen3-inference/arm64
