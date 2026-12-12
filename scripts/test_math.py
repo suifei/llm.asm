@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit-test pure x86-64 assembly math & Q8_0 matmul kernels against Python/NumPy."""
+"""Unit-test pure assembly math & Q8_0 matmul kernels against Python/NumPy."""
 
 import math
 import subprocess
@@ -8,7 +8,7 @@ import numpy as np
 
 
 def main():
-    bin_path = sys.argv[1] if len(sys.argv) > 1 else "build/test_math"
+    command = sys.argv[1:] or ["build/test_math"]
     rng = np.random.default_rng(12345)
 
     # 1. expf inputs: cover [-100, +20] including edge cases, negatives, zeros, large neg
@@ -61,7 +61,7 @@ def main():
         + in_mm_w16
     )
 
-    proc = subprocess.run([bin_path], input=payload, capture_output=True, check=True)
+    proc = subprocess.run(command, input=payload, capture_output=True, check=True)
     raw = proc.stdout
 
     off = 0

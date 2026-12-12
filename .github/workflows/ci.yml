@@ -19,6 +19,19 @@ permissions:
   contents: read
 
 jobs:
+  arm64-kernels:
+    name: ARMv8-A math and Q8_0 (Cortex-A72, QEMU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install AArch64 binutils and user-mode emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu qemu-user python3-numpy
+      - name: Check the baseline kernels against NumPy
+        run: make -C shared/arm64 test
+
   engine:
     name: 00-engine (Linux x86-64)
     runs-on: ubuntu-latest
