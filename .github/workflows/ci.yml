@@ -32,6 +32,23 @@ jobs:
       - name: Check the baseline kernels against NumPy
         run: make -C shared/arm64 test
 
+  arm64-inference:
+    name: Phase 1 ARMv8-A token parity (Cortex-A72, QEMU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm binutils-aarch64-linux-gnu qemu-user python3-numpy
+      - name: Build the x86-64 reference and generate synthetic fixtures
+        run: |
+          make inference
+          python3 scripts/test_export.py --work build/export-test --engine build/asm-llm
+      - name: Compare token IDs and check input bounds
+        run: make -C 01-qwen3-inference/arm64 test
+
   engine:
     name: 00-engine (Linux x86-64)
     runs-on: ubuntu-latest

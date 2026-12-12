@@ -3,7 +3,7 @@
  * helpers below are for RoPE frequencies, not general libm replacements.
  */
     .text
-    .globl fast_expf, fast_sincosf, init_rope_freqs, rmsnorm, silu_mul
+    .globl fast_expf, fast_sincosf, fast_sincos_f64, init_rope_freqs, rmsnorm, silu_mul
 
 /* Broadcast one word from the float constant table. */
 .macro BC vd, off
